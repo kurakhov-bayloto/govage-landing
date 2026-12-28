@@ -112,4 +112,117 @@ footer{height:46px}#steps{justify-content:flex-start;padding-top:16px;min-height
 <div class="gallery"><figure><svg viewBox="40 123 312 316" role="img" aria-label="Половинки"><use href="#source"/></svg><figcaption>Половинки</figcaption></figure><figure><svg viewBox="430 702 268 272" role="img" aria-label="Каток вдвоём"><use href="#source"/></svg><figcaption>Каток вдвоём</figcaption></figure></div></article>
 <footer><a href="#steps">Как это работает ↓</a></footer></section>
 <section id="steps"><article><div><h2>Одно фото —<em>целая фотосессия</em></h2><p>ИИ настроит свет и цвет, мягко выровняет тон кожи и сохранит её естественную текстуру.</p><a class="cta" href="https://t.me/GlyanetsFotoBot?start=Ivanmeta5" onclick="if(window.fbq)fbq('track','Contact');">Создать фотосессию</a></div>
-<ol><li>Загрузи фото<span>Отправь в «Глянец» снимок, где хорошо видно лицо.</span></li><li>Выбери стиль<span>Открой каталог и выбери понравившийся образ.</span></li><li>Получи фотосессию<span>Сохрани любимые кадры прямо из Telegram.</span></li></ol></article></section></html>
+<ol><li>Загрузи фото<span>Отправь в «Глянец» снимок, где хорошо видно лицо.</span></li><li>Выбери стиль<span>Открой каталог и выбери понравившийся образ.</span></li><li>Получи фотосессию<span>Сохрани любимые кадры прямо из Telegram.</span></li></ol></article></section><script>
+(function () {
+  'use strict';
+
+  var API = 'https://api.c1.photo.virtuoz.pro/api/v1/public/ad-clicks';
+  var LABEL = /^[Ii]vanmeta\d{1,4}$/;
+  var UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+
+  var query = new URLSearchParams(location.search);
+  var clickKey = null;
+  var startParam = null;
+  var sent = false;
+
+  function cookie(name) {
+    var match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return match ? decodeURIComponent(match[1]) : '';
+  }
+
+  function randomKey() {
+    var alphabet = 'abcdefghijkmnpqrstuvwxyz23456789';
+    var bytes = crypto.getRandomValues(new Uint8Array(14));
+    return Array.prototype.map.call(bytes, function (b) { return alphabet[b % 32]; }).join('');
+  }
+
+  // Обновление страницы — тот же переход: ключ живёт, пока открыта вкладка.
+  function getClickKey() {
+    if (clickKey) return clickKey;
+    var slot = 'ad_click:' + location.pathname + location.search;
+    try {
+      clickKey = sessionStorage.getItem(slot);
+      if (!clickKey) {
+        clickKey = randomKey();
+        sessionStorage.setItem(slot, clickKey);
+      }
+    } catch (e) {
+      clickKey = clickKey || randomKey();
+    }
+    return clickKey;
+  }
+
+  function send() {
+    if (sent || !startParam) return;
+    sent = true;
+
+    var fbclid = query.get('fbclid');
+    var data = {
+      start: startParam,
+      page: location.origin + location.pathname,
+      fbp: cookie('_fbp'),
+      fbc: cookie('_fbc') || (fbclid ? 'fb.1.' + Date.now() + '.' + fbclid : '')
+    };
+    UTM.forEach(function (name) { data[name] = query.get(name) || ''; });
+
+    var body = JSON.stringify(data);
+    try {
+      fetch(API, { method: 'POST', mode: 'no-cors', credentials: 'omit', keepalive: true, body: body })
+        .catch(function () {});
+    } catch (e) {
+      if (navigator.sendBeacon) navigator.sendBeacon(API, body);
+    }
+  }
+
+  // t.me/<бот>?start=ivanmeta1 → t.me/<бот>?start=ivanmeta1_<ключ клика>
+  function tagLink(link) {
+    var href = link.getAttribute('href') || '';
+    if (!/^(https?:)?\/\/(t|telegram)\.me\/|^tg:/i.test(href)) return;
+
+    var match = href.match(/([?&]start=)([^&#]+)/);
+    if (!match || !LABEL.test(match[2])) return;
+
+    startParam = startParam || match[2] + '_' + getClickKey();
+    link.setAttribute('href', href.replace(match[0], match[1] + match[2] + '_' + getClickKey()));
+  }
+
+  function tagAll() {
+    Array.prototype.forEach.call(document.querySelectorAll('a[href]'), tagLink);
+  }
+
+  // Ссылка могла появиться позже — проверяем ещё раз в момент нажатия.
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest && event.target.closest('a[href]');
+    if (link) tagLink(link);
+    send();
+  }, true);
+  window.addEventListener('pagehide', send);
+
+  // Для кнопок без ссылки: location.href = window.adBotLink('https://t.me/<бот>?start=ivanmeta1')
+  window.adBotLink = function (url) {
+    var link = document.createElement('a');
+    link.setAttribute('href', url);
+    tagLink(link);
+    send();
+    return link.getAttribute('href');
+  };
+
+  // Пиксель ставит cookie _fbp не сразу — ждём её до двух секунд.
+  function start() {
+    tagAll();
+    var attempts = 0;
+    var timer = setInterval(function () {
+      attempts += 1;
+      tagAll();
+      if (cookie('_fbp') || attempts >= 10) {
+        clearInterval(timer);
+        send();
+      }
+    }, 200);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();
+</script>
+</html>
